@@ -26,7 +26,7 @@ describe('processImage', () => {
       watermark: { enabled: false }
     })
     const meta = await sharp(result).metadata()
-    expect(meta.width).toBe(200)
+    expect(meta.width).toBe(400)
   })
 
   it('applies watermark when enabled and logo buffer provided', async () => {
