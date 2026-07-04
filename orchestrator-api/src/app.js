@@ -9,7 +9,7 @@ const app = express()
 app.use(express.json())
 app.use(pinoHttp({ logger }))
 app.use(healthRouter)
-app.use(imageJobsRouter)
-app.use(internalRouter)
+app.use('/api/v1', imageJobsRouter)
+app.use('/internal', internalRouter)
 
 export default app
