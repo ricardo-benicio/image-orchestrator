@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS image_jobs (
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  idempotency_key  TEXT UNIQUE NOT NULL,
+  status           TEXT NOT NULL DEFAULT 'queued',
+  source_image_id  TEXT NOT NULL,
+  source_system    TEXT NOT NULL,
+  entity_type      TEXT NOT NULL,
+  entity_id        TEXT NOT NULL,
+  original_url     TEXT NOT NULL,
+  output_path      TEXT NOT NULL,
+  output_format    TEXT NOT NULL,
+  watermark_json   JSONB,
+  callback_url     TEXT NOT NULL,
+  processed_url    TEXT,
+  metadata_json    JSONB,
+  error_code       TEXT,
+  error_message    TEXT,
+  attempts         INT NOT NULL DEFAULT 0,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_at       TIMESTAMPTZ,
+  completed_at     TIMESTAMPTZ
+);
