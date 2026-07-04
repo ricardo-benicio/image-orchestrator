@@ -1,0 +1,41 @@
+name: Provision VPS
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Digite "yes" para confirmar o provisionamento'
+        required: true
+
+jobs:
+  provision:
+    name: Provisionar VPS Hetzner
+    runs-on: ubuntu-latest
+    if: github.event.inputs.confirm == 'yes'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Carregar chave SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_SSH_KEY }}
+
+      - name: Copiar script de provisionamento para a VPS
+        run: |
+          scp -o StrictHostKeyChecking=no \
+            infra/provision.sh \
+            ${{ secrets.HETZNER_USER }}@${{ secrets.HETZNER_HOST }}:/tmp/provision.sh
+
+      - name: Executar provisionamento na VPS
+        run: |
+          ssh -o StrictHostKeyChecking=no \
+            ${{ secrets.HETZNER_USER }}@${{ secrets.HETZNER_HOST }} \
+            "chmod +x /tmp/provision.sh && sudo /tmp/provision.sh '${{ secrets.DOMAIN }}' '${{ github.server_url }}/${{ github.repository }}.git'"
+
+      - name: Verificar SSH com usuário deploy
+        run: |
+          ssh -o StrictHostKeyChecking=no \
+            deploy@${{ secrets.HETZNER_HOST }} \
+            "docker --version && echo 'Deploy user OK'"
