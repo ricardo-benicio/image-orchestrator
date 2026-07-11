@@ -1,0 +1,25 @@
+[build]
+builder = "dockerfile"
+
+[[services]]
+name = "orchestrator-api"
+source = "orchestrator-api"
+dockerfile = "Dockerfile"
+
+[services.deploy]
+startCommand = "node src/server.js"
+releaseCommand = "node src/db/migrate.js"
+healthcheckPath = "/health"
+healthcheckTimeout = 30
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 3
+
+[[services]]
+name = "image-worker"
+source = "image-worker"
+dockerfile = "Dockerfile"
+
+[services.deploy]
+startCommand = "node src/worker.js"
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 3
