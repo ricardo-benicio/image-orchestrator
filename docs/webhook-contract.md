@@ -1,8 +1,8 @@
 # Contrato de Webhook — C2S Image Orchestrator
 
 **Status**: Draft inicial
-**Direção**: API Orquestradora (Hetzner) → CRM (Rails)
-**Última atualização**: 2026-06-18
+**Direção**: API Orquestradora (Railway) → CRM (Rails)
+**Última atualização**: 2026-07-18
 **Relacionado**: `api-contract.md`, `security.md`, `architecture.md`
 
 ---
@@ -40,7 +40,7 @@ X-C2S-Timestamp: 1750240805    # epoch, anti-replay
 ```json
 {
   "event": "image.processing.completed",
-  "job_id": "img_job_01HX000000000000000000",
+  "job_id": "550e8400-e29b-41d4-a716-446655440000",
   "source_image_id": "123",
   "entity_type": "property",
   "entity_id": "456",
@@ -63,7 +63,7 @@ X-C2S-Timestamp: 1750240805    # epoch, anti-replay
 ```json
 {
   "event": "image.processing.failed",
-  "job_id": "img_job_01HX000000000000000000",
+  "job_id": "550e8400-e29b-41d4-a716-446655440000",
   "source_image_id": "123",
   "entity_type": "property",
   "entity_id": "456",

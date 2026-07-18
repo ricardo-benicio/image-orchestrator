@@ -1,7 +1,7 @@
 # Arquitetura — C2S Image Orchestrator
 
 **Status**: Draft inicial
-**Última atualização**: 2026-06-18
+**Última atualização**: 2026-07-18
 **Relacionado**: `api-contract.md`, `webhook-contract.md`, `deployment.md`, `security.md`, `decisions.md`
 
 ---
@@ -14,11 +14,11 @@ Hoje o processamento usa MiniMagick dentro do CRM, orquestrado por Sidekiq/Redis
 
 ## 2. Solução
 
-Extrair todo processamento de imagem para uma **aplicação externa hospedada na Hetzner**, acessada pelo CRM via API assíncrona. O CRM deixa de processar imagem e passa a ser apenas **cliente/orquestrador de negócio**.
+Extrair todo processamento de imagem para uma **aplicação externa hospedada no Railway**, acessada pelo CRM via API assíncrona. O CRM deixa de processar imagem e passa a ser apenas **cliente/orquestrador de negócio**.
 
 ```text
-CRM (Rails):        cria job, salva status, recebe webhook, exibe resultado
-Hetzner (externo):  fila, processamento, marca d'água, resize, WebP, storage
+CRM (Rails):       cria job, salva status, recebe webhook, exibe resultado
+Railway (externo): fila, processamento, marca d'água, resize, WebP, storage
 ```
 
 ## 3. Componentes
@@ -33,7 +33,7 @@ Hetzner (externo):  fila, processamento, marca d'água, resize, WebP, storage
 
 **O CRM NÃO**: aplica marca d'água, comprime, redimensiona, converte WebP, nem abre imagem em memória.
 
-### 3.2 API Orquestradora (Hetzner)
+### 3.2 API Orquestradora (Railway)
 
 - Expõe endpoints HTTP REST (`/api/v1/image-jobs`).
 - Autentica (Bearer Token / mTLS), valida payload, garante idempotência (`Idempotency-Key`).
@@ -42,7 +42,7 @@ Hetzner (externo):  fila, processamento, marca d'água, resize, WebP, storage
 - Recebe resultado do worker e **chama o webhook do CRM** (centraliza segurança/retry/logs).
 - Emite logs estruturados e métricas.
 
-### 3.3 Worker de imagem (Hetzner)
+### 3.3 Worker de imagem (Railway)
 
 - Consome jobs da fila.
 - Baixa o original via Presigned URL (com proteção SSRF).
@@ -127,7 +127,7 @@ Mapeamento no CRM:
 ## 8. Decisões-chave (resumo; ver `decisions.md`)
 
 - **Processamento externo** — tira carga de CPU/RAM do CRM.
-- **Hetzner** — custo/recurso para workload de imagem intensivo.
+- **Railway** — deploy gerenciado, HTTPS, serviços separados e rede privada entre API, worker, PostgreSQL e Redis.
 - **Worker Node + Sharp/libvips** — alto desempenho, baixo consumo, streams, WebP/JPEG/PNG.
 - **Redis + BullMQ** — Redis já em produção no ecossistema; MVP simples.
 - **Webhook assíncrono** — desacopla latência de processamento do request do usuário.

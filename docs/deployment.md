@@ -1,198 +1,202 @@
 # Deploy — C2S Image Orchestrator
 
-**Status**: Draft inicial
-**Alvo**: Hetzner VPS (MVP via Docker Compose)
-**Última atualização**: 2026-06-18
+**Status**: Draft atualizado
+**Alvo**: Railway
+**Última atualização**: 2026-07-18
 **Relacionado**: `architecture.md`, `security.md`
 
 ---
 
-## 1. Topologia MVP
+## 1. Topologia de produção
 
-Uma VPS Hetzner rodando todos os serviços via Docker Compose:
+O projeto roda no Railway com serviços separados para API e worker:
 
 ```text
-Hetzner VPS
-  ├── nginx            (TLS, proxy reverso)
-  ├── orchestrator-api (API de jobs)
-  ├── image-worker     (Node.js + Sharp)  ← escalável horizontalmente
-  ├── redis            (fila / BullMQ)
-  └── postgres         (estado dos jobs)
+Railway project
+  ├── orchestrator-api  (API HTTP pública)
+  ├── image-worker      (worker BullMQ sem endpoint público)
+  ├── PostgreSQL        (estado dos jobs)
+  └── Redis             (fila / BullMQ)
 ```
 
-Evolução: separar worker em VPS dedicada e escalar por réplicas conforme volume.
+O Railway fornece build, deploy, HTTPS e rede privada entre serviços. O domínio público deve existir apenas para `orchestrator-api`; o `image-worker` se comunica com a API pela rede privada.
 
 ---
 
-## 2. Pré-requisitos
+## 2. Serviços
 
-- VPS Hetzner (Ubuntu LTS), Docker + Docker Compose instalados.
-- Domínio apontando para a VPS (ex.: `images.c2s.example.com`).
-- Certificado TLS (Let's Encrypt / certbot).
-- Bucket S3 acessível (mesmo do CRM) com credenciais de acesso mínimo.
+### `orchestrator-api`
+
+Diretório: `orchestrator-api`
+
+Configuração: `orchestrator-api/railway.toml`
+
+```toml
+[build]
+builder = "dockerfile"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "node src/server.js"
+preDeployCommand = ["node src/db/migrate.js"]
+healthcheckPath = "/health"
+healthcheckTimeout = 30
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 3
+```
+
+### `image-worker`
+
+Diretório: `image-worker`
+
+Configuração: `image-worker/railway.toml`
+
+```toml
+[build]
+builder = "dockerfile"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "node src/worker.js"
+restartPolicyType = "on_failure"
+restartPolicyMaxRetries = 3
+```
 
 ---
 
 ## 3. Variáveis de ambiente
 
-`.env` (fora do versionamento; manter `.env.example` sem valores):
+### `orchestrator-api`
 
-```bash
-# API
-API_BEARER_TOKEN=
-IMAGE_WEBHOOK_SECRET=
-
-# Banco
-DATABASE_URL=postgres://user:pass@postgres:5432/orchestrator
-
-# Fila
-REDIS_URL=redis://redis:6379/0
-
-# Storage (acesso mínimo: read originals / write processed)
-STORAGE_ACCESS_KEY=
-STORAGE_SECRET_KEY=
-STORAGE_REGION=
-STORAGE_BUCKET=
-
-# Limites
-MAX_FILE_SIZE_MB=7
-MAX_DIMENSION_PX=4096
-OPTIMIZE_THRESHOLD_KB=2048
-WORKER_CONCURRENCY=4
-
-# SSRF allowlist (domínios permitidos para original_url)
-ALLOWED_SOURCE_HOSTS=s3.example.com,cdn.example.com
-```
-
----
-
-## 4. docker-compose.yml (base)
-
-```yaml
-services:
-  nginx:
-    image: nginx:alpine
-    ports: ["80:80", "443:443"]
-    volumes:
-      - ./infra/nginx:/etc/nginx/conf.d
-      - ./infra/certs:/etc/nginx/certs
-    depends_on: [orchestrator-api]
-
-  orchestrator-api:
-    build: ./orchestrator-api
-    environment:
-      - DATABASE_URL=${DATABASE_URL}
-      - REDIS_URL=${REDIS_URL}
-      - API_BEARER_TOKEN=${API_BEARER_TOKEN}
-      - IMAGE_WEBHOOK_SECRET=${IMAGE_WEBHOOK_SECRET}
-    depends_on: [postgres, redis]
-
-  image-worker:
-    build: ./image-worker
-    environment:
-      - REDIS_URL=${REDIS_URL}
-      - STORAGE_ACCESS_KEY=${STORAGE_ACCESS_KEY}
-      - STORAGE_SECRET_KEY=${STORAGE_SECRET_KEY}
-      - STORAGE_BUCKET=${STORAGE_BUCKET}
-      - WORKER_CONCURRENCY=${WORKER_CONCURRENCY}
-      - ALLOWED_SOURCE_HOSTS=${ALLOWED_SOURCE_HOSTS}
-    deploy:
-      replicas: 2
-    depends_on: [redis]
-
-  redis:
-    image: redis:7-alpine
-    volumes: ["redis-data:/data"]
-
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      - POSTGRES_DB=orchestrator
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-    volumes: ["pg-data:/var/lib/postgresql/data"]
-
-volumes:
-  redis-data:
-  pg-data:
-```
-
----
-
-## 5. Nginx + TLS
-
-- Terminação TLS no Nginx (certbot/Let's Encrypt, renovação automática).
-- Proxy para `orchestrator-api`.
-- Forçar HTTPS (redirect 80→443).
-- Limite de body size compatível com `MAX_FILE_SIZE_MB`.
-- Rate limit básico por IP.
-
-```nginx
-server {
-  listen 443 ssl;
-  server_name images.c2s.example.com;
-  ssl_certificate     /etc/nginx/certs/fullchain.pem;
-  ssl_certificate_key /etc/nginx/certs/privkey.pem;
-  client_max_body_size 8m;
-  location / {
-    proxy_pass http://orchestrator-api:3000;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-  }
-}
-```
-
----
-
-## 6. Subida
-
-```bash
-cp .env.example .env      # preencher valores
-docker compose pull
-docker compose build
-docker compose up -d
-docker compose ps
-```
-
-Migrations do banco (estado dos jobs) rodam no boot da API ou via comando dedicado.
-
----
-
-## 7. Health check
-
-| Endpoint | Uso |
+| Variável | Uso |
 |----------|-----|
-| `GET /health` | liveness (processo vivo) |
-| `GET /ready` | readiness (redis + postgres + storage ok) |
-| `GET /metrics` | métricas Prometheus |
+| `DATABASE_URL` | Conexão com PostgreSQL gerenciado |
+| `REDIS_URL` | Conexão com Redis gerenciado |
+| `API_BEARER_TOKEN` | Autenticação do CRM na API pública |
+| `INTERNAL_TOKEN` | Autenticação do worker na API interna |
+| `IMAGE_WEBHOOK_SECRET` | Assinatura HMAC dos webhooks enviados ao CRM |
+| `ALLOWED_SOURCE_HOSTS` | Allowlist de hosts aceitos em URLs de origem |
+| `MAX_FILE_SIZE_MB` | Limite de download/processamento |
+| `MAX_DIMENSION_PX` | Limite de dimensão esperado |
+| `OPTIMIZE_THRESHOLD_KB` | Parâmetro de otimização herdado do CRM |
 
-Configurar healthcheck no Compose e monitor externo (uptime).
+### `image-worker`
+
+| Variável | Uso |
+|----------|-----|
+| `REDIS_URL` | Conexão com Redis gerenciado |
+| `INTERNAL_TOKEN` | Mesmo valor configurado na API |
+| `ORCHESTRATOR_API_URL` | URL interna da API |
+| `STORAGE_ACCESS_KEY` | Credencial S3 de acesso mínimo |
+| `STORAGE_SECRET_KEY` | Credencial S3 de acesso mínimo |
+| `STORAGE_REGION` | Região do bucket |
+| `STORAGE_BUCKET` | Bucket de destino |
+| `ALLOWED_SOURCE_HOSTS` | Mesma allowlist da API/worker |
+| `ALLOWED_INTERNAL_HOSTS` | Apenas para ambientes internos controlados |
+| `MAX_FILE_SIZE_MB` | Limite de download/processamento |
+| `WORKER_CONCURRENCY` | Concorrência local do worker |
+
+Para rede privada Railway, configurar:
+
+```text
+ORCHESTRATOR_API_URL=http://${{orchestrator-api.RAILWAY_PRIVATE_DOMAIN}}:${{orchestrator-api.PORT}}
+```
+
+Em Docker Compose local, usar:
+
+```text
+ORCHESTRATOR_API_URL=http://orchestrator-api:3000
+```
 
 ---
 
-## 8. Observabilidade
+## 4. Deploy
 
-Reportar: tempo médio por imagem/job, tamanho da fila, jobs por status, CPU/RAM/disco, falhas por tipo, retries, callbacks com falha, throughput/min.
+O Railway deploya automaticamente a partir do repositório conectado. O fluxo esperado é:
 
-Logs estruturados (JSON), ex.:
+1. Push na branch configurada para produção.
+2. Railway builda `orchestrator-api` e `image-worker` pelos respectivos Dockerfiles.
+3. `orchestrator-api` executa `node src/db/migrate.js` no `preDeployCommand`.
+4. Railway sobe a API e valida `/health`.
+5. Worker inicia `node src/worker.js` e passa a consumir a fila.
+
+O workflow `.github/workflows/deploy.yml` apenas consulta status do Railway; o deploy real é gerenciado pela plataforma.
+
+---
+
+## 5. Validação
+
+Health público da API:
+
+```bash
+curl https://<dominio-do-orchestrator-api>/health
+curl https://<dominio-do-orchestrator-api>/ready
+```
+
+Esperado:
 
 ```json
-{ "event": "image_job_completed", "job_id": "img_job_01HX...", "image_id": "123", "duration_ms": 3021, "output_size_bytes": 184231, "status": "completed" }
+{"status":"ok"}
 ```
 
+```json
+{"status":"ok","postgres":true}
+```
+
+Smoke de criação de job:
+
+```bash
+curl -s -X POST https://<dominio-do-orchestrator-api>/api/v1/image-jobs \
+  -H "Authorization: Bearer <API_BEARER_TOKEN>" \
+  -H "Idempotency-Key: railway-smoke-1" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "source": {
+      "system": "c2s-crm",
+      "image_id": "1",
+      "entity_type": "property",
+      "entity_id": "1",
+      "original_url": "<PRESIGNED_URL_S3>"
+    },
+    "output": {
+      "path": "images/processed/railway-test/photo.webp",
+      "format": "webp",
+      "quality": 82,
+      "max_width": 800
+    },
+    "watermark": { "enabled": false },
+    "callback": { "url": "https://webhook.site/<ID>" }
+  }'
+```
+
+Esperado: `201` com `job_id`, `status: "queued"` e processamento posterior pelo worker.
+
 ---
 
-## 9. Backup
+## 6. Observabilidade
 
-- **PostgreSQL**: dump diário (`pg_dump`) + retenção; estado de jobs é recuperável, mas histórico/auditoria importa.
-- **Redis**: fila é transitória; persistência (AOF) opcional para não perder jobs enfileirados em restart.
-- **Storage**: original e processado no S3 (durabilidade do provider); sem backup adicional necessário no MVP.
+Usar os logs estruturados do Railway para acompanhar:
+
+- criação de job;
+- jobs concluídos/falhos;
+- tamanho e tempo de processamento;
+- retries de webhook;
+- `callback_failed`;
+- recusas por SSRF;
+- falhas de storage.
+
+Métricas externas ainda são pendentes. Antes de alto volume, definir alerta para erro de deploy, consumo de CPU/RAM, falhas por tipo e jobs presos em `queued`/`processing`.
 
 ---
 
-## 10. Escala e recursos
+## 7. Escala
 
-- Worker é o gargalo de CPU/RAM (Sharp/libvips). Escalar por `replicas` e `WORKER_CONCURRENCY`.
-- Limitar concorrência para não exaurir a VPS em picos (migrações).
-- Monitorar CPU/RAM; mover worker para VPS dedicada quando volume crescer.
-- API e Postgres leves; escalam depois.
+O worker é o gargalo de CPU/RAM. Escalar aumentando instâncias do serviço `image-worker` e calibrando `WORKER_CONCURRENCY`.
+
+Começar conservador com `WORKER_CONCURRENCY=4` e ajustar com base em:
+
+- tempo médio por imagem;
+- memória por job;
+- CPU saturada;
+- taxa de erro por timeout;
+- pressão no Redis e no S3.
