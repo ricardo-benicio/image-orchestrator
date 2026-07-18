@@ -1,7 +1,7 @@
 # Segurança — C2S Image Orchestrator
 
 **Status**: Draft inicial
-**Última atualização**: 2026-06-18
+**Última atualização**: 2026-07-18
 **Relacionado**: `api-contract.md`, `webhook-contract.md`, `deployment.md`
 
 ---
@@ -81,7 +81,7 @@ Crítico — o worker baixa URLs informadas pelo CRM.
 
 ## 10. Checklist mínimo de produção
 
-- [ ] TLS em toda comunicação (CRM↔API, Nginx).
+- [ ] TLS em toda comunicação pública (CRM↔API via HTTPS gerenciado pelo Railway).
 - [ ] mTLS ou Bearer Token rotacionável.
 - [ ] HMAC + anti-replay no webhook.
 - [ ] Allowlist de origem + bloqueio de IP privado (SSRF).

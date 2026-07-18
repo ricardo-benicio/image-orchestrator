@@ -1,7 +1,7 @@
 # Decisões de Arquitetura (ADRs) — C2S Image Orchestrator
 
 **Status**: Draft inicial
-**Última atualização**: 2026-06-18
+**Última atualização**: 2026-07-18
 **Formato**: ADR leve (contexto → decisão → consequências)
 
 > Decisões marcadas **PENDENTE** exigem confirmação humana (sem dado no código do CRM).
@@ -14,23 +14,23 @@
 
 **Contexto**: O CRM (Rails 8) processa marca d'água/resize/WebP via MiniMagick no próprio servidor, orquestrado por Sidekiq. Em picos (migrações de 50k+ fotos) consome CPU/RAM/I/O e ameaça a estabilidade do fluxo de negócio.
 
-**Decisão**: Extrair todo o processamento de imagem para aplicação externa na Hetzner. CRM vira cliente/orquestrador de negócio.
+**Decisão**: Extrair todo o processamento de imagem para aplicação externa no Railway. CRM vira cliente/orquestrador de negócio.
 
 **Consequências**: (+) Alivia o CRM; escala independente. (−) Latência assíncrona; necessita webhook + reconciliação; risco de paridade de comportamento com o watermark atual.
 
 ---
 
-## ADR-002 — Hospedagem na Hetzner
+## ADR-002 — Hospedagem no Railway
 
-**Status**: Aceito (topologia **PENDENTE**)
+**Status**: Aceito
 
-**Contexto**: Workload de imagem é intensivo em CPU/RAM. Custo de compute relevante.
+**Contexto**: Workload de imagem é intensivo em CPU/RAM e precisa de deploy simples, HTTPS gerenciado, banco, Redis e serviços separados para API e worker.
 
-**Decisão**: Hospedar na Hetzner (custo/recurso favorável para compute dedicado).
+**Decisão**: Hospedar no Railway, com `orchestrator-api` e `image-worker` como serviços separados, PostgreSQL e Redis gerenciados, e comunicação interna pela rede privada do Railway.
 
-**Pendente**: VPS única vs múltiplas vs efêmeras; responsável por monitoramento/restart.
+**Pendente**: domínio público definitivo, limites de plano/CPU/RAM e estratégia de observabilidade fora dos logs da plataforma.
 
-**Consequências**: (+) Custo baixo por núcleo. (−) Gestão de infra própria (deploy, TLS, backup, monitoramento).
+**Consequências**: (+) Menos operação própria de deploy/TLS/banco/fila. (−) Custo e limites dependem do plano Railway; tuning de worker precisa acompanhar métricas da plataforma.
 
 ---
 
@@ -123,15 +123,15 @@
 
 ---
 
-## ADR-010 — Suporte a single e batch
+## ADR-010 — Suporte inicial a job individual; batch futuro
 
-**Status**: Aceito
+**Status**: Aceito para MVP
 
 **Contexto**: CRM já opera processamento em lote (migrações; `WatermarkManager` 500/lote). Fluxo normal é single.
 
-**Decisão**: API expõe job individual **e** batch (≤ 500 por requisição).
+**Decisão**: MVP expõe criação de job individual. Batch fica como evolução explícita para migrações e reprocessamentos em massa.
 
-**Consequências**: (+) Cobre cadastro normal e migração/reprocessamento em massa. (−) Mais superfície de API e controle de progresso de batch.
+**Consequências**: (+) Menor superfície inicial e validação ponta-a-ponta mais simples. (−) Migração/reprocessamento em massa ainda precisa de endpoint batch ou orquestração pelo CRM.
 
 ---
 

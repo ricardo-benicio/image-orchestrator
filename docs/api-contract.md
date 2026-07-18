@@ -2,8 +2,8 @@
 
 **Status**: Draft inicial
 **Versão da API**: `v1`
-**Base URL**: `https://images.c2s.example.com/api/v1`
-**Última atualização**: 2026-06-18
+**Base URL**: `https://<dominio-do-orchestrator-api>/api/v1`
+**Última atualização**: 2026-07-18
 **Relacionado**: `architecture.md`, `webhook-contract.md`, `security.md`
 
 ---
@@ -13,7 +13,7 @@
 - Protocolo: HTTPS obrigatório (TLS).
 - Formato: `application/json` (request e response).
 - Datas: ISO 8601 UTC (`2026-06-18T10:00:00Z`).
-- IDs de job: prefixo `img_job_` + ULID.
+- IDs de job: UUID gerado pelo PostgreSQL.
 - Versionamento: prefixo de path `/api/v1`.
 
 ### 1.1 Autenticação
@@ -134,7 +134,7 @@ Content-Type: application/json
 
 ```json
 {
-  "job_id": "img_job_01HX000000000000000000",
+  "job_id": "550e8400-e29b-41d4-a716-446655440000",
   "status": "queued",
   "message": "Image processing job queued successfully"
 }
@@ -144,7 +144,7 @@ Content-Type: application/json
 
 ```json
 {
-  "job_id": "img_job_01HX000000000000000000",
+  "job_id": "550e8400-e29b-41d4-a716-446655440000",
   "status": "processing",
   "message": "Existing job returned (idempotent request)"
 }
@@ -152,52 +152,7 @@ Content-Type: application/json
 
 ---
 
-### 2.2 Criar jobs em lote (batch)
-
-Usado para migrações e reprocessamento em massa (o CRM já opera batch de fotos).
-
-```http
-POST /api/v1/image-jobs/batch
-Authorization: Bearer <token>
-Idempotency-Key: crm:batch:migration-789
-Content-Type: application/json
-```
-
-**Request body**
-
-```json
-{
-  "callback": {
-    "url": "https://crm.c2s.example.com/webhooks/image-processing"
-  },
-  "jobs": [
-    {
-      "source": { "system": "c2s-crm", "image_id": "123", "entity_type": "property", "entity_id": "456", "original_url": "https://s3.../photo-123.jpg?X-Amz-..." },
-      "output": { "path": "images/processed/property-456/photo-123.webp", "format": "webp", "quality": 82, "max_width": 1600 },
-      "watermark": { "enabled": true, "logo_url": "https://s3.../logo.png?X-Amz-...", "position": "bottom_right", "opacity": 0.5 }
-    }
-  ]
-}
-```
-
-**Response 201**
-
-```json
-{
-  "batch_id": "img_batch_01HX000000000000000000",
-  "accepted": 1,
-  "rejected": 0,
-  "jobs": [
-    { "image_id": "123", "job_id": "img_job_01HX000000000000000000", "status": "queued" }
-  ]
-}
-```
-
-Limite recomendado: 500 jobs por requisição (espelha batch atual do `WatermarkManager`).
-
----
-
-### 2.3 Consultar job
+### 2.2 Consultar job
 
 ```http
 GET /api/v1/image-jobs/{job_id}
@@ -208,7 +163,7 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "job_id": "img_job_01HX000000000000000000",
+  "job_id": "550e8400-e29b-41d4-a716-446655440000",
   "status": "completed",
   "source_image_id": "123",
   "processed_url": "https://cdn.example.com/images/processed/property-456/photo-123.webp",
@@ -232,7 +187,7 @@ Job inexistente → `404`. Serve à rotina de **reconciliação** do CRM (caso o
 
 ---
 
-### 2.4 Retry de job
+### 2.3 Retry de job
 
 Reprocessa um job em estado `failed`. Job em outro estado → `409`.
 
@@ -245,7 +200,7 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "job_id": "img_job_01HX000000000000000000",
+  "job_id": "550e8400-e29b-41d4-a716-446655440000",
   "status": "queued",
   "message": "Image processing job requeued successfully"
 }
@@ -253,7 +208,7 @@ Authorization: Bearer <token>
 
 ---
 
-### 2.5 Cancelar job
+### 2.4 Cancelar job
 
 Cancela job ainda não concluído (`created`/`queued`/`processing`).
 
@@ -266,7 +221,7 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "job_id": "img_job_01HX000000000000000000",
+  "job_id": "550e8400-e29b-41d4-a716-446655440000",
   "status": "cancelled",
   "message": "Image processing job cancelled"
 }
@@ -274,12 +229,17 @@ Authorization: Bearer <token>
 
 ---
 
+### 2.5 Batch
+
+`POST /api/v1/image-jobs/batch` ainda não faz parte do contrato implementado. Migrações e reprocessamentos em massa devem orquestrar jobs individuais ou aguardar a evolução explícita do endpoint batch.
+
+---
+
 ## 3. Observabilidade (operacional, sem auth de negócio)
 
 ```http
 GET /health     → 200 liveness
-GET /ready      → 200 readiness (fila + storage + db ok)
-GET /metrics    → métricas Prometheus
+GET /ready      → 200 readiness (PostgreSQL ok)
 ```
 
 ---
@@ -313,7 +273,6 @@ Estratégia: retry automático para erros temporários (`DOWNLOAD_TIMEOUT`, `UPL
 | Otimização acima de | 2048 KB |
 | Dimensão máx | 4096 px |
 | Formatos de saída | webp, jpeg, png |
-| Batch por requisição | ≤ 500 jobs |
 | Allowlist de origem | apenas domínios/bucket S3 do CRM |
 
 > Detalhes de assinatura HMAC, retries e idempotência no recebimento estão em `webhook-contract.md`.
