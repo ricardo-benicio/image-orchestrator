@@ -20,16 +20,27 @@ describe('validateMime', () => {
 
   it('rejects PDF', () => {
     const buf = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
-    expect(() => validateMime(buf)).toThrow('INVALID_IMAGE')
+    expectInvalidImage(buf)
   })
 
   it('rejects GIF', () => {
     const buf = Buffer.from([0x47, 0x49, 0x46, 0x38, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
-    expect(() => validateMime(buf)).toThrow('INVALID_IMAGE')
+    expectInvalidImage(buf)
   })
 
   it('rejects buffer too small', () => {
     const buf = Buffer.from([0xFF, 0xD8])
-    expect(() => validateMime(buf)).toThrow('INVALID_IMAGE')
+    expectInvalidImage(buf)
   })
 })
+
+function expectInvalidImage(buffer) {
+  try {
+    validateMime(buffer)
+  } catch (error) {
+    expect(error.code).toBe('INVALID_IMAGE')
+    return
+  }
+
+  throw new Error('Expected validateMime to reject invalid image')
+}

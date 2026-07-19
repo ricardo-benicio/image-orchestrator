@@ -29,6 +29,9 @@ router.post('/jobs/:id/status', async (req, res) => {
 
     res.json({ job_id: job.id, status: job.status })
   } catch (err) {
+    if (err.code === 'INVALID_STATUS_TRANSITION') {
+      return res.status(409).json({ error: { code: err.code, message: err.message } })
+    }
     res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: err.message } })
   }
 })

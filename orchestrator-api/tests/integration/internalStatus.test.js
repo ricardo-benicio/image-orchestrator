@@ -23,6 +23,11 @@ it('updates status to processing', async () => {
 
 it('updates status to failed', async () => {
   const { job_id } = await createJob('key-fail')
+  await fetch(`${API_URL}/internal/jobs/${job_id}/status`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...INTERNAL_AUTH },
+    body: JSON.stringify({ status: 'processing' })
+  })
+
   const res = await fetch(`${API_URL}/internal/jobs/${job_id}/status`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...INTERNAL_AUTH },
     body: JSON.stringify({ status: 'failed', error: { code: 'INVALID_IMAGE', message: 'Not a valid image' } })
@@ -32,6 +37,31 @@ it('updates status to failed', async () => {
   const body = await check.json()
   expect(body.status).toBe('failed')
   expect(body.error.code).toBe('INVALID_IMAGE')
+})
+
+it('does not overwrite completed jobs with processing', async () => {
+  const { job_id } = await createJob('key-final')
+  await fetch(`${API_URL}/internal/jobs/${job_id}/status`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...INTERNAL_AUTH },
+    body: JSON.stringify({ status: 'processing' })
+  })
+  await fetch(`${API_URL}/internal/jobs/${job_id}/status`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...INTERNAL_AUTH },
+    body: JSON.stringify({ status: 'completed', processed_url: 'https://cdn.example.com/photo.webp' })
+  })
+
+  const res = await fetch(`${API_URL}/internal/jobs/${job_id}/status`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...INTERNAL_AUTH },
+    body: JSON.stringify({ status: 'processing' })
+  })
+
+  expect(res.status).toBe(409)
+  const body = await res.json()
+  expect(body.error.code).toBe('INVALID_STATUS_TRANSITION')
+
+  const check = await fetch(`${API_URL}/api/v1/image-jobs/${job_id}`, { headers: AUTH })
+  const job = await check.json()
+  expect(job.status).toBe('completed')
 })
 
 it('returns 401 without internal token', async () => {

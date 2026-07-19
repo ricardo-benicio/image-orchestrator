@@ -1,4 +1,4 @@
-import { assertSafeUrl } from '../../src/processor/ssrf.js'
+import { assertSafeUrl, resolveRedirectUrl } from '../../src/processor/ssrf.js'
 
 describe('assertSafeUrl', () => {
   const OLD_ENV = process.env
@@ -21,8 +21,35 @@ describe('assertSafeUrl', () => {
     await expect(assertSafeUrl('http://evil.com/photo.jpg')).rejects.toThrow('URL_NOT_ALLOWED')
   })
 
+  it('throws for localhost hostname', async () => {
+    process.env.ALLOWED_SOURCE_HOSTS = 'localhost'
+    await expect(assertSafeUrl('http://localhost/photo.jpg')).rejects.toThrow('URL_NOT_ALLOWED')
+  })
+
+  it('throws for 0.0.0.0', async () => {
+    process.env.ALLOWED_SOURCE_HOSTS = '0.0.0.0'
+    await expect(assertSafeUrl('http://0.0.0.0/photo.jpg')).rejects.toThrow('URL_NOT_ALLOWED')
+  })
+
+  it('throws for loopback IPv6', async () => {
+    process.env.ALLOWED_SOURCE_HOSTS = '[::1]'
+    await expect(assertSafeUrl('http://[::1]/photo.jpg')).rejects.toThrow('URL_NOT_ALLOWED')
+  })
+
+  it('throws for invalid protocol', async () => {
+    await expect(assertSafeUrl('file:///etc/passwd')).rejects.toThrow('URL_NOT_ALLOWED')
+  })
+
   it('does not throw for allowed host (no real DNS needed — mocked)', async () => {
     process.env.ALLOWED_SOURCE_HOSTS = '1.2.3.4'
     await expect(assertSafeUrl('http://1.2.3.4/photo.jpg')).resolves.not.toThrow()
+  })
+
+  it('resolves relative redirect locations', () => {
+    expect(resolveRedirectUrl('https://s3.example.com/a/photo.jpg', '/b/photo.jpg')).toBe('https://s3.example.com/b/photo.jpg')
+  })
+
+  it('rejects missing redirect location', () => {
+    expect(() => resolveRedirectUrl('https://s3.example.com/a/photo.jpg')).toThrow('URL_NOT_ALLOWED')
   })
 })

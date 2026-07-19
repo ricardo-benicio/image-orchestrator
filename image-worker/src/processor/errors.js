@@ -1,0 +1,20 @@
+export class ImageProcessingError extends Error {
+  constructor(code, message) {
+    super(message)
+    this.name = 'ImageProcessingError'
+    this.code = code
+  }
+}
+
+export const ERROR_CODES = {
+  SOURCE_NOT_FOUND: 'SOURCE_NOT_FOUND',
+  INVALID_IMAGE: 'INVALID_IMAGE',
+  UNSUPPORTED_FORMAT: 'UNSUPPORTED_FORMAT',
+  DOWNLOAD_TIMEOUT: 'DOWNLOAD_TIMEOUT',
+  UPLOAD_FAILED: 'UPLOAD_FAILED',
+  WATERMARK_FAILED: 'WATERMARK_FAILED',
+  PROCESSING_TIMEOUT: 'PROCESSING_TIMEOUT',
+  URL_NOT_ALLOWED: 'URL_NOT_ALLOWED',
+  FILE_TOO_LARGE: 'FILE_TOO_LARGE',
+  PROCESSING_ERROR: 'PROCESSING_ERROR'
+}
