@@ -133,6 +133,16 @@ A API reenvia o webhook em caso de resposta não-2xx ou timeout do CRM.
 
 Após esgotar retries: marcar `CALLBACK_FAILED`. O CRM recupera via **reconciliação** (`GET /api/v1/image-jobs/{job_id}`).
 
+A API persiste dados mínimos de diagnóstico:
+
+| Campo | Uso |
+|-------|-----|
+| `callback_attempts` | quantidade de tentativas executadas |
+| `callback_last_status` | último HTTP status recebido do CRM, quando houver |
+| `callback_last_error` | última falha de rede/timeout ou status não-2xx |
+
+Retry persistente em fila própria ainda é evolução futura. No MVP atual, a API registra o resultado final e marca `callback_failed` quando as tentativas se esgotam.
+
 ---
 
 ## 7. Resposta esperada do CRM

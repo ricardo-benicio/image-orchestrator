@@ -91,6 +91,10 @@ restartPolicyMaxRetries = 3
 | `STORAGE_SECRET_KEY` | Credencial S3 de acesso mínimo |
 | `STORAGE_REGION` | Região do bucket |
 | `STORAGE_BUCKET` | Bucket de destino |
+| `STORAGE_ENDPOINT` | Endpoint S3 customizado opcional |
+| `STORAGE_FORCE_PATH_STYLE` | `true` para endpoints compatíveis com S3 path-style |
+| `STORAGE_PUBLIC_BASE_URL` | Base pública opcional para montar `processed_url` |
+| `CDN_BASE_URL` | Base CDN opcional; tem precedência sobre `STORAGE_PUBLIC_BASE_URL` |
 | `ALLOWED_SOURCE_HOSTS` | Mesma allowlist da API/worker |
 | `ALLOWED_INTERNAL_HOSTS` | Apenas para ambientes internos controlados |
 | `MAX_FILE_SIZE_MB` | Limite de download/processamento |
@@ -140,7 +144,7 @@ Esperado:
 ```
 
 ```json
-{"status":"ok","postgres":true}
+{"status":"ok","postgres":true,"redis":true,"config":true}
 ```
 
 Smoke de criação de job:

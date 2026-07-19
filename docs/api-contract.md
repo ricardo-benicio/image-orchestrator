@@ -64,6 +64,20 @@ Status codes:
 | 500 | Erro interno |
 | 503 | Indisponível (fila/storage fora) |
 
+Erros de validação retornam `details` com o campo e o motivo:
+
+```json
+{
+  "error": {
+    "code": "INVALID_PAYLOAD",
+    "message": "Field 'output.format' must be one of: webp, jpeg, png",
+    "details": [
+      { "field": "output.format", "code": "invalid_enum", "allowed": ["webp", "jpeg", "png"] }
+    ]
+  }
+}
+```
+
 ---
 
 ## 2. Endpoints
@@ -130,6 +144,24 @@ Content-Type: application/json
 
 > Posições aceitas: `top_left`, `top_center`, `top_right`, `middle_left`, `center`, `middle_right`, `bottom_left`, `bottom_center`, `bottom_right` (alinhado ao enum do CRM).
 
+**Validações**
+
+| Campo | Regra |
+|-------|-------|
+| `source.system` | apenas `c2s-crm` |
+| `source.entity_type` | apenas `property` ou `building` |
+| `source.original_url` | URL HTTP/HTTPS válida |
+| `output.format` | apenas `webp`, `jpeg` ou `png` |
+| `output.quality` | inteiro entre 1 e 100, quando informado |
+| `output.max_width` | inteiro positivo até `MAX_DIMENSION_PX`, quando informado |
+| `output.without_enlargement` | boolean, quando informado |
+| `watermark.enabled` | boolean, quando informado |
+| `watermark.logo_url` | obrigatório quando `watermark.enabled=true`; URL HTTP/HTTPS válida |
+| `watermark.opacity` | número entre 0 e 1, quando informado |
+| `callback.url` | URL HTTP/HTTPS válida |
+
+Campos obrigatórios ausentes retornam `400`. Campos presentes com tipo, enum, faixa ou URL inválida retornam `422`.
+
 **Response 201**
 
 ```json
@@ -168,14 +200,25 @@ Authorization: Bearer <token>
   "source_image_id": "123",
   "processed_url": "https://cdn.example.com/images/processed/property-456/photo-123.webp",
   "metadata": {
-    "width": 1600,
-    "height": 900,
-    "format": "webp",
-    "size_bytes": 184231,
+    "original_width": 2400,
+    "original_height": 1600,
+    "original_format": "jpeg",
+    "original_size_bytes": 734221,
+    "processed_width": 1600,
+    "processed_height": 1067,
+    "processed_format": "webp",
+    "processed_size_bytes": 184231,
+    "compression_ratio": 0.2509,
     "quality": 82,
-    "watermark_template": "default-v1"
+    "watermark_applied": true,
+    "watermark_position": "bottom_right",
+    "output_path": "images/processed/property-456/photo-123.webp",
+    "processing_duration_ms": 3021
   },
   "attempts": 1,
+  "callback_attempts": 1,
+  "callback_last_status": 200,
+  "callback_last_error": null,
   "created_at": "2026-06-18T10:00:00Z",
   "started_at": "2026-06-18T10:00:02Z",
   "completed_at": "2026-06-18T10:00:05Z",
@@ -239,8 +282,16 @@ Authorization: Bearer <token>
 
 ```http
 GET /health     → 200 liveness
-GET /ready      → 200 readiness (PostgreSQL ok)
+GET /ready      → 200 readiness (PostgreSQL + Redis + config ok)
 ```
+
+`/ready` retorna:
+
+```json
+{"status":"ok","postgres":true,"redis":true,"config":true}
+```
+
+Se uma dependência falhar, retorna `503` com os booleans correspondentes. Secrets nunca são expostos.
 
 ---
 

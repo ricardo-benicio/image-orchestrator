@@ -39,9 +39,10 @@
 Crítico — o worker baixa URLs informadas pelo CRM.
 
 - **Allowlist** de domínios/bucket S3 permitidos (recusar o resto → `URL_NOT_ALLOWED`).
+- Protocolos permitidos: apenas `http` e `https`.
 - Preferir **Presigned URLs** (escopo e expiração curtos).
-- Resolver DNS e **bloquear faixas privadas/locais**: `127.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`, `169.254/16`, `::1`, `fc00::/7`.
-- Bloquear redirects para destinos fora da allowlist.
+- Resolver DNS e **bloquear faixas privadas/locais**: `127.0.0.0/8`, `0.0.0.0`, `10/8`, `172.16/12`, `192.168/16`, `169.254/16`, `localhost`, `::1`, `fc00::/7`, `fd00::/8`.
+- Bloquear redirects para destinos fora da allowlist; redirects são resolvidos manualmente e revalidados.
 - Timeout de download e limite de bytes (corta bomba/streaming infinito).
 
 ## 5. Validação de arquivo

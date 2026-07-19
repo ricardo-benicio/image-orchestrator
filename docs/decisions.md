@@ -135,6 +135,18 @@
 
 ---
 
+## ADR-012 — Hardening antes da integração com CRM
+
+**Status**: Aceito
+
+**Contexto**: Antes de conectar o CRM real, o MVP precisa rejeitar payload inválido sem `500`, proteger estados finais, validar Redis/config em readiness, evitar vazamento de presigned URLs, validar dimensão/pixels e melhorar diagnóstico de callback.
+
+**Decisão**: Endurecer primeiro o `image-orchestrator`, mantendo o CRM fora do escopo desta etapa.
+
+**Consequências**: (+) Integração do CRM começa sobre contrato mais previsível. (−) O início da adaptação do CRM fica condicionado à validação desta V2.
+
+---
+
 ## ADR-011 — Marca d'água: logo PNG versionado (atual) → SVG dinâmico (futuro)
 
 **Status**: Aceito (PNG no MVP); SVG dinâmico **PENDENTE**
