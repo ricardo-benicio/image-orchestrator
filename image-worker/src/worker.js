@@ -1,7 +1,7 @@
 import { Worker } from 'bullmq'
 import pino from 'pino'
-import { assertSafeUrl } from './processor/ssrf.js'
-import { validateMime } from './processor/mimeValidator.js'
+import { assertSafeUrl, resolveRedirectUrl } from './processor/ssrf.js'
+import { validateImageBuffer } from './processor/imageValidator.js'
 import { processImage } from './processor/imageProcessor.js'
 import { uploadProcessed } from './storage/s3Client.js'
 
@@ -17,8 +17,14 @@ async function reportStatus(jobId, payload) {
   })
 }
 
-async function downloadWithLimit(url, maxBytes) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+async function downloadWithLimit(url, maxBytes, redirectDepth = 0) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(30_000), redirect: 'manual' })
+  if (res.status >= 300 && res.status < 400) {
+    if (redirectDepth >= 5) throw new Error('URL_NOT_ALLOWED')
+    const nextUrl = resolveRedirectUrl(url, res.headers.get('location'))
+    await assertSafeUrl(nextUrl)
+    return downloadWithLimit(nextUrl, maxBytes, redirectDepth + 1)
+  }
   if (!res.ok) throw new Error('SOURCE_NOT_FOUND')
   const chunks = []
   let total = 0
@@ -44,7 +50,7 @@ const worker = new Worker('image-processing', async (job) => {
 
   await assertSafeUrl(source.original_url)
   const sourceBuffer = await downloadWithLimit(source.original_url, MAX_FILE_BYTES)
-  validateMime(sourceBuffer)
+  const originalMeta = await validateImageBuffer(sourceBuffer)
 
   const logoBuffer = await downloadLogoBuffer(watermark)
   const processedBuffer = await processImage(sourceBuffer, { output, watermark: { ...watermark, logoBuffer } })
@@ -59,7 +65,26 @@ const worker = new Worker('image-processing', async (job) => {
   await reportStatus(jobId, {
     status: 'completed',
     processed_url: processedUrl,
-    metadata: { width: meta.width, height: meta.height, format: meta.format, size_bytes: processedBuffer.length, quality: output.quality ?? 82 }
+    metadata: {
+      original_width: originalMeta.width,
+      original_height: originalMeta.height,
+      original_format: originalMeta.format,
+      original_size_bytes: originalMeta.size_bytes,
+      processed_width: meta.width,
+      processed_height: meta.height,
+      processed_format: meta.format,
+      processed_size_bytes: processedBuffer.length,
+      compression_ratio: Number((processedBuffer.length / originalMeta.size_bytes).toFixed(4)),
+      quality: output.quality ?? 82,
+      watermark_applied: Boolean(watermark?.enabled && watermark?.logo_url),
+      watermark_position: watermark?.position ?? null,
+      output_path: output.path,
+      processing_duration_ms: duration,
+      width: meta.width,
+      height: meta.height,
+      format: meta.format,
+      size_bytes: processedBuffer.length
+    }
   })
 }, {
   connection: { url: process.env.REDIS_URL },
@@ -67,7 +92,7 @@ const worker = new Worker('image-processing', async (job) => {
 })
 
 worker.on('failed', async (job, err) => {
-  const code = err.message.match(/^[A-Z_]+$/) ? err.message : 'PROCESSING_ERROR'
+  const code = err.code ?? 'PROCESSING_ERROR'
   logger.error({ event: 'job_failed', job_id: job?.data?.jobId, error_code: code, err: err.message })
   if (job?.data?.jobId) {
     await reportStatus(job.data.jobId, { status: 'failed', error: { code, message: err.message } })
