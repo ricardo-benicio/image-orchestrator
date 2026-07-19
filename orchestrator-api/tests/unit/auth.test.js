@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals'
-import { bearerAuth, internalAuth } from '../../src/middleware/auth.js'
+import { bearerAuth, internalAuth, safeCompareToken } from '../../src/middleware/auth.js'
 
 function mockRes() {
   const res = {}
@@ -26,6 +26,7 @@ describe('bearerAuth', () => {
     const res = mockRes()
     bearerAuth(req, res, jest.fn())
     expect(res._status).toBe(401)
+    expect(res._body).toEqual({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } })
   })
 
   it('returns 401 when token is wrong', () => {
@@ -33,6 +34,28 @@ describe('bearerAuth', () => {
     const res = mockRes()
     bearerAuth(req, res, jest.fn())
     expect(res._status).toBe(401)
+  })
+
+  it('returns 401 when authorization scheme is malformed', () => {
+    const req = { headers: { authorization: 'Token secret' } }
+    const res = mockRes()
+    bearerAuth(req, res, jest.fn())
+    expect(res._status).toBe(401)
+  })
+})
+
+describe('safeCompareToken', () => {
+  it('returns true for matching tokens', () => {
+    expect(safeCompareToken('secret', 'secret')).toBe(true)
+  })
+
+  it('returns false for missing or different-length tokens', () => {
+    expect(safeCompareToken(undefined, 'secret')).toBe(false)
+    expect(safeCompareToken('short', 'secret')).toBe(false)
+  })
+
+  it('returns false for same-length non-matching tokens', () => {
+    expect(safeCompareToken('secxxx', 'secret')).toBe(false)
   })
 })
 

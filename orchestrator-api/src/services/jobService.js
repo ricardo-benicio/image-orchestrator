@@ -1,5 +1,6 @@
 import { pool } from '../db/client.js'
 import { addJob } from '../queue/producer.js'
+import { assertTransition } from './statusTransitions.js'
 
 export async function createJob({ idempotencyKey, source, output, watermark, callback }) {
   const existing = await pool.query(
@@ -34,6 +35,11 @@ export async function getJob(id) {
 }
 
 export async function updateJobStatus(id, { status, processedUrl, metadata, errorCode, errorMessage }) {
+  const currentJob = await getJob(id)
+  if (!currentJob) return null
+
+  assertTransition(currentJob.status, status)
+
   const now = new Date().toISOString()
   await pool.query(
     `UPDATE image_jobs SET
@@ -71,7 +77,8 @@ export async function retryJob(id) {
 export async function cancelJob(id) {
   const job = await getJob(id)
   if (!job) return null
-  if (['completed', 'failed', 'cancelled'].includes(job.status)) return { error: 'not_cancellable' }
+  if (['completed', 'failed', 'cancelled', 'callback_failed'].includes(job.status)) return { error: 'not_cancellable' }
+  assertTransition(job.status, 'cancelled')
   await pool.query("UPDATE image_jobs SET status='cancelled' WHERE id=$1", [id])
   return getJob(id)
 }

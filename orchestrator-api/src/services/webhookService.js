@@ -19,9 +19,11 @@ export function verifySignature(secret, rawBody, header) {
 const BACKOFF_MS = [10_000, 30_000, 120_000, 600_000, 3_600_000, 21_600_000]
 
 export async function dispatchWebhook(job, eventType) {
-  const payload = buildPayload(job, eventType)
+  const payload = buildWebhookPayload(job, eventType)
   const body = JSON.stringify(payload)
   const secret = process.env.IMAGE_WEBHOOK_SECRET
+  let lastStatus = null
+  let lastError = null
 
   for (let attempt = 0; attempt < BACKOFF_MS.length; attempt++) {
     const deliveryId = ulid()
@@ -44,11 +46,19 @@ export async function dispatchWebhook(job, eventType) {
 
       if (res.ok) {
         logger.info({ event: 'webhook_delivered', job_id: job.id, attempt: attempt + 1 })
+        await pool.query(
+          'UPDATE image_jobs SET callback_attempts=$1, callback_last_status=$2, callback_last_error=NULL WHERE id=$3',
+          [attempt + 1, res.status, job.id]
+        )
         return
       }
 
+      lastStatus = res.status
+      lastError = `HTTP ${res.status}`
       logger.warn({ event: 'webhook_retry', job_id: job.id, attempt: attempt + 1, status: res.status })
     } catch (err) {
+      lastStatus = null
+      lastError = err.message
       logger.warn({ event: 'webhook_retry', job_id: job.id, attempt: attempt + 1, err: err.message })
     }
 
@@ -58,10 +68,13 @@ export async function dispatchWebhook(job, eventType) {
   }
 
   logger.error({ event: 'callback_failed', job_id: job.id, attempts: BACKOFF_MS.length })
-  await pool.query("UPDATE image_jobs SET status='callback_failed' WHERE id=$1", [job.id])
+  await pool.query(
+    "UPDATE image_jobs SET status='callback_failed', callback_attempts=$1, callback_last_status=$2, callback_last_error=$3 WHERE id=$4",
+    [BACKOFF_MS.length, lastStatus, lastError, job.id]
+  )
 }
 
-function buildPayload(job, eventType) {
+export function buildWebhookPayload(job, eventType) {
   if (eventType === 'image.processing.completed') {
     return {
       event: eventType,

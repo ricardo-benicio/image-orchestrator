@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { bearerAuth } from '../middleware/auth.js'
 import { createJob, getJob, retryJob, cancelJob } from '../services/jobService.js'
+import { validateImageJobPayload } from '../validators/imageJobValidator.js'
 
 const router = Router()
 router.use(bearerAuth)
@@ -11,8 +12,15 @@ router.post('/image-jobs', async (req, res) => {
     if (!key) return res.status(400).json({ error: { code: 'MISSING_IDEMPOTENCY_KEY', message: 'Idempotency-Key header is required' } })
 
     const { source, output, watermark, callback } = req.body
-    if (!source?.original_url || !source?.image_id || !output?.path || !output?.format || !callback?.url) {
-      return res.status(400).json({ error: { code: 'INVALID_PAYLOAD', message: 'Missing required fields' } })
+    const validation = validateImageJobPayload(req.body)
+    if (!validation.valid) {
+      return res.status(validation.status).json({
+        error: {
+          code: 'INVALID_PAYLOAD',
+          message: validation.message,
+          details: validation.details
+        }
+      })
     }
 
     const job = await createJob({ idempotencyKey: key, source, output, watermark: watermark ?? {}, callback })
@@ -35,6 +43,9 @@ router.get('/image-jobs/:id', async (req, res) => {
       processed_url: job.processed_url ?? null,
       metadata: job.metadata_json ?? null,
       attempts: job.attempts,
+      callback_attempts: job.callback_attempts ?? 0,
+      callback_last_status: job.callback_last_status ?? null,
+      callback_last_error: job.callback_last_error ?? null,
       created_at: job.created_at,
       started_at: job.started_at ?? null,
       completed_at: job.completed_at ?? null,
