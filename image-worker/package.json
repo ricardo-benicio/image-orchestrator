@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "type": "module",
   "main": "src/worker.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/worker.js",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
