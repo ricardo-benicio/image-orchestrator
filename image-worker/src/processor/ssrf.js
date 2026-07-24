@@ -21,6 +21,9 @@ function isPrivateIp(ip) {
 }
 
 export async function assertSafeUrl(rawUrl) {
+  // Staging-only escape hatch for manual watermark testing against public test URLs
+  // (e.g. upload.wikimedia.org) not covered by ALLOWED_SOURCE_HOSTS. Never active in
+  // production — NODE_ENV=production must be set in that environment (see .env.example).
   if (process.env.DISABLE_SSRF_CHECK === 'true' && process.env.NODE_ENV !== 'production') {
     return
   }
