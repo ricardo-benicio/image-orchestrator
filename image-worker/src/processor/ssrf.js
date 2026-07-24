@@ -21,6 +21,10 @@ function isPrivateIp(ip) {
 }
 
 export async function assertSafeUrl(rawUrl) {
+  if (process.env.DISABLE_SSRF_CHECK === 'true' && process.env.NODE_ENV !== 'production') {
+    return
+  }
+
   const allowed = (process.env.ALLOWED_SOURCE_HOSTS ?? '').split(',').map(h => h.trim())
   const internal = (process.env.ALLOWED_INTERNAL_HOSTS ?? '').split(',').map(h => h.trim()).filter(Boolean)
   const url = parseSafeUrl(rawUrl)
