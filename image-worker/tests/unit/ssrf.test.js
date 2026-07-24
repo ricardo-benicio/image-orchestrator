@@ -52,4 +52,22 @@ describe('assertSafeUrl', () => {
   it('rejects missing redirect location', () => {
     expect(() => resolveRedirectUrl('https://s3.example.com/a/photo.jpg')).toThrow('URL_NOT_ALLOWED')
   })
+
+  it('bypasses all checks when DISABLE_SSRF_CHECK=true and NODE_ENV is not production', async () => {
+    process.env.DISABLE_SSRF_CHECK = 'true'
+    process.env.NODE_ENV = 'test'
+    await expect(assertSafeUrl('http://127.0.0.1/photo.jpg')).resolves.not.toThrow()
+  })
+
+  it('still blocks private IPs when DISABLE_SSRF_CHECK=true but NODE_ENV=production', async () => {
+    process.env.DISABLE_SSRF_CHECK = 'true'
+    process.env.NODE_ENV = 'production'
+    await expect(assertSafeUrl('http://127.0.0.1/photo.jpg')).rejects.toThrow('URL_NOT_ALLOWED')
+  })
+
+  it('behaves as before when DISABLE_SSRF_CHECK is unset', async () => {
+    delete process.env.DISABLE_SSRF_CHECK
+    process.env.NODE_ENV = 'test'
+    await expect(assertSafeUrl('http://127.0.0.1/photo.jpg')).rejects.toThrow('URL_NOT_ALLOWED')
+  })
 })
