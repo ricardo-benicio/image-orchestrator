@@ -1,9 +1,11 @@
 import { Worker } from 'bullmq'
 import pino from 'pino'
+import sharp from 'sharp'
 import { assertSafeUrl, resolveRedirectUrl } from './processor/ssrf.js'
 import { validateImageBuffer } from './processor/imageValidator.js'
 import { processImage } from './processor/imageProcessor.js'
 import { uploadProcessed } from './storage/s3Client.js'
+import { getCachedLogo, setCachedLogo } from './processor/logoCache.js'
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' })
 const API_URL = process.env.ORCHESTRATOR_API_URL ?? 'http://orchestrator-api:3000'
@@ -38,29 +40,51 @@ async function downloadWithLimit(url, maxBytes, redirectDepth = 0) {
 
 async function downloadLogoBuffer(watermark) {
   if (!watermark?.enabled || !watermark.logo_url) return null
+
+  // Cache hit returns a buffer already downloaded from a URL assertSafeUrl previously
+  // validated; no new network request happens here, so there's no new SSRF surface to check.
+  const cached = getCachedLogo(watermark.logo_url)
+  if (cached) return cached
+
   await assertSafeUrl(watermark.logo_url)
-  return downloadWithLimit(watermark.logo_url, MAX_FILE_BYTES)
+  const buffer = await downloadWithLimit(watermark.logo_url, MAX_FILE_BYTES)
+  setCachedLogo(watermark.logo_url, buffer)
+  return buffer
 }
 
 const worker = new Worker('image-processing', async (job) => {
   const { jobId, source, output, watermark, callbackUrl } = job.data
   const startedAt = Date.now()
+  const phaseMs = {}
+  const markPhase = (name, phaseStartedAt) => { phaseMs[name] = Date.now() - phaseStartedAt }
 
   await reportStatus(jobId, { status: 'processing' })
 
+  let phaseStart = Date.now()
   await assertSafeUrl(source.original_url)
   const sourceBuffer = await downloadWithLimit(source.original_url, MAX_FILE_BYTES)
+  markPhase('download_source_ms', phaseStart)
+
+  phaseStart = Date.now()
   const originalMeta = await validateImageBuffer(sourceBuffer)
+  markPhase('decode_validate_ms', phaseStart)
 
+  phaseStart = Date.now()
   const logoBuffer = await downloadLogoBuffer(watermark)
-  const processedBuffer = await processImage(sourceBuffer, { output, watermark: { ...watermark, logoBuffer } })
+  markPhase('download_logo_ms', phaseStart)
 
+  phaseStart = Date.now()
+  const processedBuffer = await processImage(sourceBuffer, { output, watermark: { ...watermark, logoBuffer } })
+  markPhase('process_ms', phaseStart)
+
+  phaseStart = Date.now()
   const processedUrl = await uploadProcessed(output.path, processedBuffer, `image/${output.format}`)
-  const { default: sharp } = await import('sharp')
+  markPhase('upload_ms', phaseStart)
+
   const meta = await sharp(processedBuffer).metadata()
 
   const duration = Date.now() - startedAt
-  logger.info({ event: 'job_completed', job_id: jobId, duration_ms: duration, size_bytes: processedBuffer.length })
+  logger.info({ event: 'job_completed', job_id: jobId, duration_ms: duration, size_bytes: processedBuffer.length, ...phaseMs })
 
   await reportStatus(jobId, {
     status: 'completed',

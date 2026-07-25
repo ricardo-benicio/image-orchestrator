@@ -24,7 +24,7 @@ export async function processImage(sourceBuffer, { output, watermark }) {
   if (watermark?.enabled && watermark.logoBuffer) {
     const baseBuffer = await pipeline.toBuffer()
     pipeline = sharp(baseBuffer)
-    const { width: baseWidth } = await sharp(baseBuffer).metadata()
+    const { width: baseWidth } = await pipeline.metadata()
 
     const opacity = watermark.opacity ?? 0.5
     const gravity = POSITION_MAP[watermark.position ?? 'center'] ?? 'center'
