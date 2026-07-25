@@ -43,4 +43,21 @@ describe('logoCache', () => {
     expect(getCachedLogo('http://minio:9000/logo-0.png')).toBeUndefined()
     expect(getCachedLogo('http://minio:9000/logo-50.png')).toBeDefined()
   })
+
+  it('refreshes recency on read, so a touched entry survives eviction instead of the next-oldest one', () => {
+    for (let i = 0; i < 50; i++) {
+      setCachedLogo(`http://minio:9000/logo-${i}.png`, Buffer.from(`buf-${i}`))
+    }
+
+    // touch logo-0 by reading it, marking it as most recently used
+    expect(getCachedLogo('http://minio:9000/logo-0.png')).toBeDefined()
+
+    // insert a 51st entry; logo-1 is now the least recently used (logo-0
+    // was refreshed by the read above), so logo-1 should be evicted instead
+    setCachedLogo('http://minio:9000/logo-50.png', Buffer.from('buf-50'))
+
+    expect(getCachedLogo('http://minio:9000/logo-1.png')).toBeUndefined()
+    expect(getCachedLogo('http://minio:9000/logo-0.png')).toBeDefined()
+    expect(getCachedLogo('http://minio:9000/logo-50.png')).toBeDefined()
+  })
 })
