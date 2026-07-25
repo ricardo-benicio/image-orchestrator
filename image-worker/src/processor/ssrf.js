@@ -20,6 +20,13 @@ function isPrivateIp(ip) {
   return PRIVATE_RANGES.some(r => r.test(ip.toLowerCase()))
 }
 
+// Tolerates accidental "https://host" entries in ALLOWED_SOURCE_HOSTS/ALLOWED_INTERNAL_HOSTS,
+// which otherwise fail the exact-match check against url.hostname silently.
+function normalizeHostEntry(entry) {
+  const trimmed = entry.trim()
+  return trimmed.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+}
+
 export async function assertSafeUrl(rawUrl) {
   // Staging-only escape hatch for manual watermark testing against public test URLs
   // (e.g. upload.wikimedia.org) not covered by ALLOWED_SOURCE_HOSTS. Never active in
@@ -28,8 +35,8 @@ export async function assertSafeUrl(rawUrl) {
     return
   }
 
-  const allowed = (process.env.ALLOWED_SOURCE_HOSTS ?? '').split(',').map(h => h.trim())
-  const internal = (process.env.ALLOWED_INTERNAL_HOSTS ?? '').split(',').map(h => h.trim()).filter(Boolean)
+  const allowed = (process.env.ALLOWED_SOURCE_HOSTS ?? '').split(',').map(normalizeHostEntry)
+  const internal = (process.env.ALLOWED_INTERNAL_HOSTS ?? '').split(',').map(normalizeHostEntry).filter(Boolean)
   const url = parseSafeUrl(rawUrl)
   const hostname = url.hostname
 

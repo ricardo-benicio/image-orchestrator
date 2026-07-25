@@ -45,6 +45,12 @@ describe('assertSafeUrl', () => {
     await expect(assertSafeUrl('http://1.2.3.4/photo.jpg')).resolves.not.toThrow()
   })
 
+  it('normalizes allowlist entries with a scheme prefix (e.g. "https://host")', async () => {
+    process.env.ALLOWED_SOURCE_HOSTS = 'upload.wikimedia.org,https://kerchief-unlined-deodorize.ngrok-free.dev'
+    process.env.ALLOWED_INTERNAL_HOSTS = 'kerchief-unlined-deodorize.ngrok-free.dev'
+    await expect(assertSafeUrl('https://kerchief-unlined-deodorize.ngrok-free.dev/photo.jpg')).resolves.not.toThrow()
+  })
+
   it('resolves relative redirect locations', () => {
     expect(resolveRedirectUrl('https://s3.example.com/a/photo.jpg', '/b/photo.jpg')).toBe('https://s3.example.com/b/photo.jpg')
   })
