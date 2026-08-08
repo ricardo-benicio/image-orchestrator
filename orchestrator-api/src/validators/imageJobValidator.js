@@ -124,3 +124,38 @@ function getPath(object, path) {
 function isBlank(value) {
   return value === undefined || value === null || value === ''
 }
+
+export function validateBatchPayload(body, env = process.env) {
+  const maxSize = parseInt(env.BATCH_MAX_SIZE ?? '50', 10)
+
+  if (!Array.isArray(body?.jobs)) {
+    return { error: { code: 'INVALID_PAYLOAD', message: "'jobs' must be a non-empty array", status: 422 } }
+  }
+  if (body.jobs.length === 0) {
+    return { error: { code: 'BATCH_EMPTY', message: 'Batch must contain at least one job', status: 422 } }
+  }
+  if (body.jobs.length > maxSize) {
+    return { error: { code: 'BATCH_TOO_LARGE', message: `Batch exceeds maximum size of ${maxSize}`, status: 422 } }
+  }
+
+  const validItems = []
+  const results = []
+
+  for (const item of body.jobs) {
+    const key = item?.idempotency_key
+    if (!key) {
+      results.push({ idempotency_key: null, status: 'rejected', error: { code: 'MISSING_IDEMPOTENCY_KEY', message: 'idempotency_key is required per item' } })
+      continue
+    }
+
+    const validation = validateImageJobPayload(item, env)
+    if (!validation.valid) {
+      results.push({ idempotency_key: key, status: 'rejected', error: { code: 'INVALID_PAYLOAD', message: validation.message } })
+      continue
+    }
+
+    validItems.push(item)
+  }
+
+  return { validItems, results }
+}
