@@ -1,7 +1,8 @@
-import { Router } from 'express'
+import express, { Router } from 'express'
+import { ulid } from 'ulid'
 import { bearerAuth } from '../middleware/auth.js'
-import { createJob, getJob, retryJob, cancelJob } from '../services/jobService.js'
-import { validateImageJobPayload } from '../validators/imageJobValidator.js'
+import { createJob, getJob, retryJob, cancelJob, createJobBatch } from '../services/jobService.js'
+import { validateImageJobPayload, validateBatchPayload } from '../validators/imageJobValidator.js'
 
 const router = Router()
 router.use(bearerAuth)
@@ -27,6 +28,45 @@ router.post('/image-jobs', async (req, res) => {
     const status = job.isExisting ? 200 : 201
     const message = job.isExisting ? 'Existing job returned (idempotent request)' : 'Image processing job queued successfully'
     res.status(status).json({ job_id: job.id, status: job.status, message })
+  } catch (err) {
+    res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: err.message } })
+  }
+})
+
+router.post('/image-jobs/batch', express.json({ limit: process.env.BATCH_MAX_BODY_BYTES ?? '512kb' }), async (req, res) => {
+  try {
+    const batchResult = validateBatchPayload(req.body)
+    if (batchResult.error) {
+      return res.status(batchResult.error.status ?? 422).json({ error: batchResult.error })
+    }
+
+    const { validItems, results: rejectedResults } = batchResult
+    const batchId = ulid()
+
+    const insertedJobs = validItems.length > 0 ? await createJobBatch(validItems) : []
+
+    const acceptedMap = new Map(
+      insertedJobs.map(job => [job.idempotency_key, {
+        idempotency_key: job.idempotency_key,
+        job_id: job.id,
+        status: job.status
+      }])
+    )
+
+    const rejectedMap = new Map(
+      rejectedResults.filter(r => r.idempotency_key !== null).map(r => [r.idempotency_key, r])
+    )
+
+    const results = req.body.jobs.map(item => {
+      const key = item?.idempotency_key
+      return acceptedMap.get(key) ?? rejectedMap.get(key) ?? { idempotency_key: key, status: 'rejected', error: { code: 'UNKNOWN', message: 'unknown error' } }
+    })
+
+    const nullKeyResults = rejectedResults.filter(r => r.idempotency_key === null)
+    const orderedResults = [...results, ...nullKeyResults]
+
+    const hasRejected = rejectedResults.length > 0
+    res.status(hasRejected ? 207 : 202).json({ batch_id: batchId, results: orderedResults })
   } catch (err) {
     res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: err.message } })
   }

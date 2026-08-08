@@ -82,3 +82,71 @@ export async function cancelJob(id) {
   await pool.query("UPDATE image_jobs SET status='cancelled' WHERE id=$1", [id])
   return getJob(id)
 }
+
+export async function createJobBatch(items, { pool: poolOverride, addJobFn } = {}) {
+  const db = poolOverride ?? pool
+  const enqueue = addJobFn ?? addJob
+  const client = await db.connect()
+
+  try {
+    await client.query('BEGIN')
+    const results = []
+
+    for (const item of items) {
+      const { idempotency_key: idempotencyKey, source, output, watermark, callback } = item
+
+      const existing = await client.query(
+        'SELECT * FROM image_jobs WHERE idempotency_key = $1',
+        [idempotencyKey]
+      )
+
+      if (existing.rows.length > 0) {
+        results.push({ ...existing.rows[0], isExisting: true })
+        continue
+      }
+
+      const result = await client.query(
+        `INSERT INTO image_jobs
+          (idempotency_key, status, source_image_id, source_system, entity_type, entity_id,
+           original_url, output_path, output_format, watermark_json, callback_url)
+         VALUES ($1,'queued',$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         RETURNING *`,
+        [
+          idempotencyKey,
+          source.image_id, source.system, source.entity_type, source.entity_id,
+          source.original_url, output.path, output.format,
+          JSON.stringify(watermark ?? {}), callback.url
+        ]
+      )
+      results.push({ ...result.rows[0], isExisting: false })
+    }
+
+    await client.query('COMMIT')
+
+    for (const job of results) {
+      if (!job.isExisting) {
+        const item = items.find(i => i.idempotency_key === job.idempotency_key)
+        try {
+          await enqueue(job.id, {
+            jobId: job.id,
+            source: item.source,
+            output: item.output,
+            watermark: item.watermark ?? {},
+            callbackUrl: item.callback.url
+          })
+        } catch (enqueueErr) {
+          // Job foi inserido no banco mas não entrou na fila.
+          // O CRM pode reenviar — idempotência garante que não duplica.
+          console.error(`createJobBatch: failed to enqueue job ${job.id}`, enqueueErr)
+        }
+      }
+    }
+
+    return results
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw err
+  } finally {
+    client.release()
+  }
+}
